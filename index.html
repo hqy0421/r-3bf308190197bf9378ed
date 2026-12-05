@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StoryRoute · 展览走览</title>
+<link rel="stylesheet" href="/styles.css">
+<body>
+<header class="masthead">
+  <div><strong>StoryRoute</strong><span>离线展览走览</span></div>
+  <label>展览<select id="exhibit"></select></label>
+</header>
+<main>
+  <section class="route" aria-labelledby="exhibit-title">
+    <div class="section-head">
+      <div><h1 id="exhibit-title"></h1><p id="route-status" aria-live="polite"></p></div>
+      <label>底图<select id="layer"></select></label>
+    </div>
+    <canvas id="map" width="1000" height="650" tabindex="0" aria-label="展览路线地图，使用方向键模拟行进" aria-describedby="route-status"></canvas>
+    <div class="controls">
+      <form id="start-form"><label>入口<select id="entry"></select></label><button>开始新走览</button></form>
+      <form id="gps-form">
+        <label>X<input id="gps-x" type="number" step="any" required></label>
+        <label>Y<input id="gps-y" type="number" step="any" required></label>
+        <label>精度<input id="gps-accuracy" type="number" step="any" value="2" required></label>
+        <button>模拟定位</button>
+      </form>
+    </div>
+    <p id="position"></p>
+    <section id="branches" hidden><h2>选择下一段路线</h2><div id="branch-options"></div></section>
+  </section>
+  <aside>
+    <section class="card" aria-labelledby="cue-title">
+      <div class="section-head"><h2 id="cue-title">现场讲解</h2><label>语言<select id="language"></select></label></div>
+      <p id="cue-caption" aria-live="polite">走入路线上的讲解区域后，稿件会显示在这里。</p>
+      <div class="media-time"><output id="cue-time">0.0 / 0.0 秒</output><span id="cue-language"></span></div>
+      <input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="讲解进度" disabled>
+      <div class="actions"><button id="toggle" disabled>播放</button><button id="audio-enable" class="secondary">开启提示音</button></div>
+    </section>
+    <details class="card" id="script">
+      <summary>编排展览脚本</summary>
+      <form id="draft-form">
+        <label>讲解点<select id="draft-stop"></select></label>
+        <label>稿件语言<select id="draft-language"></select></label>
+        <div class="coordinates">
+          <label>中心 X<input id="draft-x" type="number" step="any" required></label>
+          <label>中心 Y<input id="draft-y" type="number" step="any" required></label>
+          <label>半径<input id="draft-radius" type="number" step="any" required></label>
+        </div>
+        <label>稿件<textarea id="draft-caption" maxlength="500" required></textarea></label>
+        <label>媒体时长（秒）<input id="draft-duration" type="number" step="any" required></label>
+        <p id="draft-result" aria-live="polite"></p>
+        <div class="actions"><button>更新预览</button><button id="publish" type="button">发布草稿</button></div>
+      </form>
+      <fieldset id="draft-branches">
+        <legend>岔口脚本</legend>
+        <label>来路<select id="draft-incoming"></select></label>
+        <div id="draft-options"></div>
+        <button id="draft-branch-save" type="button" class="secondary">应用到草稿</button>
+      </fieldset>
+      <div class="actions">
+        <button id="pack-out" class="secondary">导出展览包</button>
+        <label class="file-action">打开展览包<input id="pack-in" type="file" accept=".json,application/json"></label>
+      </div>
+    </details>
+    <details class="card" id="records">
+      <summary>播放记录</summary>
+      <div class="actions">
+        <label>筛选<select id="event-kind"><option value="">全部活动</option><option value="cue">讲解开始</option><option value="choice">路线选择</option><option value="heard">讲解完成</option></select></label>
+        <button id="journal-out" class="secondary">导出记录</button>
+      </div>
+      <ol id="history"></ol>
+    </details>
+    <p id="notice" role="status"></p>
+  </aside>
+  <section class="workbench" aria-labelledby="workbench-title">
+    <h2 id="workbench-title">走览与编排工具</h2>
+    <div id="workbench-tools"></div>
+  </section>
+</main>
+<script type="module" src="/src/main.mjs"></script>
+</body>
+</html>
