@@ -36,6 +36,9 @@ const pier = {
     { id: "front", title: "潮门 · 正向", legId: "arrival", direction: 1 },
     { id: "reverse", title: "锚链台 · 反向", legId: "anchor", direction: -1 },
   ],
+  // 随包携带的禁行引用（有向来路编号）；内置基线全部双向可走，
+  // 活动期间的临时换向由现场 Session 的通行状态持有。
+  directions: [],
   branches: [
     { legId: "arrival", direction: 1, options: ["anchor", "reed"] },
     { legId: "anchor", direction: -1, options: ["arrival", "reed"] },
@@ -61,6 +64,7 @@ const glasshouse = {
   places: [place("gate", "暖房门", 11, 31), place("junction", "种子屋", 67, 31)],
   legs: [leg("arrival", "种子步道", "gate", "junction")],
   entries: [{ id: "front", title: "暖房门 · 正向", legId: "arrival", direction: 1 }],
+  directions: [],
   branches: [],
   stops: [{ id: "waterline", legId: "arrival", title: "种子架", center: { x: 34, y: 31 }, radius: 7,
     tracks: bilingual("架上是供辨识的合成种子模型。", "The shelf contains models for identifying seeds.", 13, 330) }],
@@ -94,6 +98,27 @@ export function departingDirection(leg, placeId) {
   throw new Error("路段与此岔口不相连");
 }
 
+// 有向来路编号：与岔口目录使用的 `(legId, direction)` 同一套约定，
+// 也是禁行引用（展览包 directions）和现场通行管制的引用键。
+export function directionKey(legId, direction) {
+  return `${legId}:${direction}`;
+}
+
+export function parseDirectionKey(key) {
+  if (typeof key !== "string") return null;
+  const match = /^([a-z][a-z0-9-]{0,63}):(1|-1)$/.exec(key);
+  return match ? { legId: match[1], direction: Number(match[2]) } : null;
+}
+
+// 禁行引用只做容器与基本形状校验；引用能否在图上解析由 directions 模块
+// 出核对报告（导入带问题引用的包时不应直接拒绝整个展览包）。
+function directionReferenceShape(ref) {
+  if (typeof ref === "string") return /^[a-z][a-z0-9-]{0,63}:(1|-1)$/.test(ref);
+  if (!ref || typeof ref !== "object") return false;
+  if (typeof ref.key === "string") return /^[a-z][a-z0-9-]{0,63}:(1|-1)$/.test(ref.key);
+  return validId(ref.legId) && direction(ref.direction);
+}
+
 export function validatePack(pack) {
   if (!pack || pack.schema !== 1 || !validId(pack.id) || !label(pack.title) ||
       !Number.isSafeInteger(pack.revision) || pack.revision < 1) throw new Error("展览包身份或版本无效");
@@ -125,6 +150,11 @@ export function validatePack(pack) {
   }
   for (const entry of entries.values()) {
     if (!legs.has(entry.legId) || !direction(entry.direction)) throw new Error("入口缺少有效路段或方向");
+  }
+  if (own(pack, "directions")) {
+    if (!Array.isArray(pack.directions) || !pack.directions.every(directionReferenceShape)) {
+      throw new Error("禁行引用目录格式无效");
+    }
   }
   const branchKeys = new Set();
   if (!Array.isArray(pack.branches)) throw new Error("缺少岔口目录");
@@ -189,3 +219,30 @@ export function parsePack(raw) {
 export function serializePack(pack) {
   return JSON.stringify(validatePack(pack), null, 2);
 }
+
+// 栈桥单向通行 / 禁行引用规则层（实现见 directions.mjs），
+// 从包模型入口一并导出，编排、走览与会话都按同一套来路编号工作。
+export {
+  normalizeDirectionReference,
+  resolveDirectionState,
+  isDirectionBlocked,
+  keyIsBlocked,
+  legMode,
+  withLegMode,
+  entryDirectionReport,
+  approachPlan,
+  availableExitLegs,
+  inspectDirectionReferences,
+  reviewImportedDirections,
+  describeDirectionReport,
+  DirectionRules,
+  planDirectionReport,
+  buildDirectionReport,
+  planEntries,
+  findAffectedEntries,
+  exitsForApproach,
+  visibleExitLegs,
+  reconcileImportedDirections,
+  importDirectionReferences,
+  normalizeRules,
+} from "./directions.mjs";

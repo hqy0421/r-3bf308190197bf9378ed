@@ -26,7 +26,16 @@
       </form>
     </div>
     <p id="position"></p>
-    <section id="branches" hidden><h2>选择下一段路线</h2><div id="branch-options"></div></section>
+    <section id="direction-panel" class="direction-panel" aria-labelledby="direction-title">
+      <div class="section-head">
+        <h2 id="direction-title">栈桥通行方向</h2>
+        <p id="direction-summary" class="direction-summary">全部栈桥双向通行</p>
+      </div>
+      <div id="direction-rows" class="direction-rows"></div>
+      <ul id="direction-alerts" class="direction-alerts" hidden></ul>
+      <div id="direction-import-report" class="direction-import-report" aria-live="polite"></div>
+    </section>
+    <section id="branches" hidden><h2>选择下一段路线</h2><div id="branch-options"></div><p id="branch-empty" class="branch-empty" hidden>当前来路的出口均处于禁行方向，暂无可走的出口，请等待通行方向调整或换用其他入口。</p></section>
   </section>
   <aside>
     <section class="card" aria-labelledby="cue-title">
@@ -57,6 +66,13 @@
         <div id="draft-options"></div>
         <button id="draft-branch-save" type="button" class="secondary">应用到草稿</button>
       </fieldset>
+      <fieldset id="draft-directions">
+        <legend>栈桥禁行引用</legend>
+        <p class="hint">勾选活动期间禁止通行的有向来路，编号与岔口「来路」一致（路段:1 正向、路段:-1 反向）。应用后随草稿发布并导出到展览包；导入其他现场时会对照原稿逐条核对。</p>
+        <div id="draft-direction-options" class="work-options"></div>
+        <button id="draft-direction-save" type="button" class="secondary">应用禁行引用到草稿</button>
+        <p id="draft-direction-report" class="work-status" role="status"></p>
+      </fieldset>
       <div class="actions">
         <button id="pack-out" class="secondary">导出展览包</button>
         <label class="file-action">打开展览包<input id="pack-in" type="file" accept=".json,application/json"></label>
@@ -65,7 +81,7 @@
     <details class="card" id="records">
       <summary>播放记录</summary>
       <div class="actions">
-        <label>筛选<select id="event-kind"><option value="">全部活动</option><option value="cue">讲解开始</option><option value="choice">路线选择</option><option value="heard">讲解完成</option></select></label>
+        <label>筛选<select id="event-kind"><option value="">全部活动</option><option value="cue">讲解开始</option><option value="choice">路线选择</option><option value="direction">通行方向调整</option><option value="heard">讲解完成</option></select></label>
         <button id="journal-out" class="secondary">导出记录</button>
       </div>
       <ol id="history"></ol>

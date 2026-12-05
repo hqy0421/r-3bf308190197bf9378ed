@@ -179,3 +179,79 @@ fieldset{margin:.75rem 0;border:1px solid var(--border);border-radius:7px} #draf
     grid-template-columns: 1fr;
   }
 }
+
+/* 栈桥单向通行 / 禁行引用 */
+.direction-panel {
+  background: #f4f8f1;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: .7rem .85rem;
+  margin: .8rem 0;
+}
+.direction-panel .section-head {
+  margin-bottom: .35rem;
+  align-items: center;
+}
+.direction-summary {
+  font-size: .86rem;
+  color: #455b54;
+  margin: 0;
+  text-align: right;
+}
+.direction-rows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem .9rem;
+}
+.direction-row {
+  flex-direction: row;
+  align-items: center;
+  gap: .45rem;
+  font-size: .86rem;
+}
+.direction-leg-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.direction-row select {
+  padding: .3rem .4rem;
+  font-size: .84rem;
+}
+.direction-alerts {
+  margin: .55rem 0 0;
+  padding-left: 1.3rem;
+  color: #8a2a1e;
+  font-size: .86rem;
+}
+.direction-alerts li {
+  padding: .18rem 0;
+}
+.direction-import-report {
+  margin-top: .5rem;
+  font-size: .86rem;
+  color: #5e3819;
+}
+.direction-import-report p {
+  margin: .15rem 0;
+}
+.branch-empty {
+  color: #8a2a1e;
+  font-size: .88rem;
+  margin: .5rem 0 0;
+}
+#draft-directions .hint {
+  font-size: .82rem;
+  color: #455b54;
+  margin: .3rem 0 .5rem;
+}
+#draft-direction-options {
+  max-height: 12rem;
+  overflow: auto;
+  border: 1px dashed var(--border);
+  border-radius: 7px;
+  padding: .55rem .65rem;
+  margin: .4rem 0;
+}
+#entry option:disabled {
+  color: #9a6a62;
+}

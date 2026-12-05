@@ -5,13 +5,15 @@ import { drawMap } from "./site/map.mjs";
 import { CueAudio, resolveTrack, Transport } from "./walk/media.mjs";
 import { Session } from "./walk/session.mjs";
 import { mountWorkbench } from "./workbench/index.mjs";
+import { directionKey, legMode, parseDirectionKey, reviewImportedDirections } from "./catalog/directions.mjs";
 
 const byId = id => document.getElementById(id);
 const languageNames = { "zh-CN": "简体中文", en: "English" };
 const eventNames = { start: "起步", cue: "讲解开始", choice: "选择路线", branch: "抵达岔口", finish: "走览结束",
-  heard: "讲解完成", language: "切换语言", map: "切换底图", revision: "更新展览包" };
+  heard: "讲解完成", language: "切换语言", map: "切换底图", revision: "更新展览包", direction: "通行方向调整" };
 const audio = new CueAudio();
 const saved = readState(window.localStorage);
+saved.directions ??= {};
 const packs = new Map(builtinPacks);
 for (const [id, data] of Object.entries(saved.packs)) {
   try {
@@ -24,6 +26,7 @@ for (const [id, data] of Object.entries(saved.packs)) {
 let session;
 let editor;
 let draftPreview;
+let lastImportReconciliation = null;
 let storageFailed = false;
 
 const workbench = mountWorkbench(byId("workbench-tools"), window.localStorage, () => ({
@@ -41,6 +44,7 @@ function notify(message) {
 function persist() {
   if (!session) return;
   saved.active = session.pack.id;
+  saved.directions[session.pack.id] = { schema: 1, exhibitId: session.pack.id, blocked: session.directions.blocked.map(ref => ({ ...ref })) };
   Object.defineProperty(saved.sessions, session.pack.id, { value: session.snapshot(), enumerable: true, configurable: true, writable: true });
   if (!writeState(window.localStorage, saved) && !storageFailed) {
     storageFailed = true;
@@ -64,7 +68,10 @@ function openExhibit(id, remember = true) {
     if (remember) persist();
     session.transport.clear();
   }
-  session = new Session(packs.get(id), { transport: new Transport({ audio }) });
+  session = new Session(packs.get(id), {
+    transport: new Transport({ audio }),
+    directions: saved.directions[id] ?? packs.get(id).directions ?? [],
+  });
   session.restore(Object.hasOwn(saved.sessions, id) ? saved.sessions[id] : null);
   editor = new DraftEditor(session.pack);
   draftPreview = null;
@@ -87,6 +94,9 @@ function renderPack() {
     [leg.id + ":-1", leg.title + " · 反向"],
   ]));
   populateBranchDraft();
+  populateDraftDirections();
+  renderDirectionPanel();
+  renderImportReport();
   renderRoute(true);
   workbench.refresh();
 }
@@ -104,7 +114,9 @@ function renderRoute(syncCoordinates = false) {
     byId("gps-y").value = cursor.y;
   }
   const options = session.options();
-  byId("branches").hidden = options.length === 0;
+  const atBranch = cursor?.status === "branch";
+  byId("branches").hidden = !atBranch;
+  byId("branch-empty").hidden = options.length > 0;
   byId("branch-options").replaceChildren(...options.map(leg => {
     const button = document.createElement("button");
     button.type = "button";
@@ -183,6 +195,118 @@ function populateBranchDraft() {
   byId("draft-branch-save").disabled = choices.length === 0;
 }
 
+const directionModes = [
+  ["both", "双向通行"],
+  ["forward", "仅正向 · 禁反向"],
+  ["reverse", "仅反向 · 禁正向"],
+  ["closed", "双向禁行"],
+];
+
+function renderDirectionPanel() {
+  if (!session) return;
+  const report = session.directionReport();
+  const rows = byId("direction-rows");
+  rows.replaceChildren(...session.pack.legs.map(leg => {
+    const label = document.createElement("label");
+    label.className = "direction-row";
+    const name = document.createElement("span");
+    name.className = "direction-leg-name";
+    name.textContent = leg.title;
+    const select = document.createElement("select");
+    select.dataset.leg = leg.id;
+    for (const [value, text] of directionModes) select.add(new Option(text, value));
+    select.value = legMode(session.directions, leg.id);
+    select.addEventListener("change", () => guarded(() => {
+      session.setLegMode(leg.id, select.value);
+      notify("");
+      afterDirectionChange();
+    }));
+    label.append(name, select);
+    return label;
+  }));
+  byId("direction-summary").textContent = report.summary.valid
+    ? `当前 ${report.summary.valid} 条来路禁行${report.summary.invalid ? `，${report.summary.invalid} 条引用失效` : ""}`
+    : "全部栈桥双向通行";
+  const alertItems = [
+    ...report.issues.map(issue => issue.message),
+    ...report.affectedEntries.map(row => row.message),
+    ...report.affectedApproaches.flatMap(approach =>
+      approach.blockedExits.map(exit =>
+        `亭子「${approach.junctionTitle}」经来路 ${approach.key} 到达时，出口「${exit.title}（${exit.key}）」当前禁行`)),
+  ];
+  const alerts = byId("direction-alerts");
+  alerts.replaceChildren(...alertItems.map(text => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  }));
+  alerts.hidden = alertItems.length === 0;
+  // 入口下拉同步标注并禁用“起步直接驶入禁行方向”的入口；反方向入口不受影响。
+  const entrySelect = byId("entry");
+  for (const option of entrySelect.options) {
+    const entry = session.pack.entries.find(item => item.id === option.value);
+    if (!entry) continue;
+    const affected = report.affectedEntries.find(row => row.entryId === entry.id);
+    option.disabled = !!affected;
+    option.textContent = entry.title + (affected ? "（当前禁行）" : "");
+  }
+}
+
+function afterDirectionChange() {
+  renderRoute(true);
+  renderDirectionPanel();
+  persist();
+}
+
+function populateDraftDirections() {
+  const box = byId("draft-direction-options");
+  if (!box || !editor) return;
+  const selected = new Set(editor.directionKeys());
+  box.replaceChildren(...session.pack.legs.flatMap(leg => [1, -1].map(direction => {
+    const key = directionKey(leg.id, direction);
+    const label = document.createElement("label");
+    label.className = "work-check";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = key;
+    input.checked = selected.has(key);
+    label.append(input, document.createTextNode(`${leg.title} · ${direction === 1 ? "正向" : "反向"}（${key}）`));
+    return label;
+  })));
+  renderDraftDirectionReport();
+}
+
+function renderDraftDirectionReport() {
+  const node = byId("draft-direction-report");
+  if (!node || !editor) return;
+  const report = editor.directionReport();
+  const bits = [`草稿含 ${report.summary.valid} 条禁行引用`];
+  if (report.summary.invalid) bits.push(`${report.summary.invalid} 条无法解析：${report.issues.map(issue => issue.key).join("、")}`);
+  if (report.affectedEntries.length) {
+    bits.push(`发布后将指出受影响入口：${report.affectedEntries.map(row => row.entry.title).join("、")}`);
+  }
+  node.textContent = bits.join("；") + "。";
+}
+
+function renderImportReport() {
+  const node = byId("direction-import-report");
+  if (!node) return;
+  if (!lastImportReconciliation || lastImportReconciliation.importedExhibitId !== session?.pack.id) {
+    node.replaceChildren();
+    return;
+  }
+  const { report } = lastImportReconciliation;
+  const lines = [`导入包携带禁行引用，现场仍按原稿地图与现行通行状态核对（有效 ${report.summary.valid} 条）。`];
+  for (const issue of report.issues) lines.push("问题来路：" + issue.message);
+  for (const row of report.affectedEntries) lines.push("受影响入口：" + row.message);
+  if (!report.issues.length && !report.affectedEntries.length) lines.push("全部禁行引用均可在原稿上解析，未直接影响入口。");
+  node.replaceChildren(...lines.map(text => {
+    const p = document.createElement("p");
+    p.textContent = text;
+    return p;
+  }));
+}
+
 function updateDraft() {
   const id = byId("draft-stop").value;
   const language = byId("draft-language").value;
@@ -236,10 +360,12 @@ function move(point, source) {
 byId("exhibit").addEventListener("change", event => openExhibit(event.target.value));
 byId("start-form").addEventListener("submit", event => {
   event.preventDefault();
-  session.start(byId("entry").value);
-  notify("");
-  afterWalk();
-  byId("map").focus();
+  guarded(() => {
+    session.start(byId("entry").value);
+    notify("");
+    afterWalk();
+    byId("map").focus();
+  });
 });
 byId("gps-form").addEventListener("submit", event => {
   event.preventDefault();
@@ -296,6 +422,16 @@ byId("draft-branch-save").addEventListener("click", () => guarded(() => {
   editor.editBranch(id, direction, options);
   notify("岔口选择已写入草稿。");
 }));
+byId("draft-direction-save").addEventListener("click", () => guarded(() => {
+  const keys = Array.from(byId("draft-direction-options").querySelectorAll("input:checked"), input => input.value);
+  const refs = keys.map(key => parseDirectionKey(key)).filter(Boolean).map(({ legId, direction }) => ({ legId, direction }));
+  const resolved = editor.setDirectionReferences(refs);
+  populateDraftDirections();
+  renderDirectionPanel();
+  notify(resolved.issues.length
+    ? `禁行引用已写入草稿，但 ${resolved.issues.length} 条来路无法解析。`
+    : "禁行引用已写入草稿，发布后随展览包导出。");
+}));
 byId("draft-form").addEventListener("submit", event => {
   event.preventDefault();
   guarded(updateDraft);
@@ -320,20 +456,27 @@ byId("pack-in").addEventListener("change", async event => {
     const file = input.files[0];
     if (!file) return;
     if (file.size > 500_000) throw new Error("展览包过大");
-    const pack = parsePack(await file.text());
-    const current = packs.get(pack.id);
-    if (current && current.revision >= pack.revision) throw new Error("本地已有相同或较新的展览版本。");
-    storePack(pack);
-    if (session.pack.id === pack.id) {
-      session.replacePack(pack);
-      editor = new DraftEditor(pack);
+    const imported = parsePack(await file.text());
+    const current = packs.get(imported.id);
+    if (current && current.revision >= imported.revision) throw new Error("本地已有相同或较新的展览版本。");
+    // 禁行引用对照现场原稿（当前会话包或本地同场馆包）逐条核对；
+    // 现场通行状态不被导入引用覆盖，问题来路写入报告供编排员定位。
+    const liveOriginal = session && session.pack.id === imported.id ? session.pack : (current ?? imported);
+    const reconciliation = reviewImportedDirections(liveOriginal, imported);
+    lastImportReconciliation = reconciliation;
+    storePack(imported);
+    if (session.pack.id === imported.id) {
+      session.replacePack(imported);
+      editor = new DraftEditor(imported);
       draftPreview = null;
       renderPack();
       persist();
     } else {
-      openExhibit(pack.id);
+      openExhibit(imported.id);
     }
-    notify("已打开 " + pack.title + " · v" + pack.revision);
+    const summary = reconciliation.report.summary;
+    notify("已打开 " + imported.title + " · v" + imported.revision +
+      `；禁行引用核对 ${summary.valid} 条有效` + (summary.invalid ? `、${summary.invalid} 条来路有问题（见通行方向面板）` : "。"));
   } catch (error) {
     notify(error.message);
   } finally {

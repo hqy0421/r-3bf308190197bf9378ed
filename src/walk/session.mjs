@@ -1,4 +1,12 @@
 import { departingDirection, endpoint, makeLayer } from "../catalog/pack.mjs";
+import {
+  approachPlan,
+  entryDirectionReport,
+  inspectDirectionReferences,
+  isDirectionBlocked,
+  resolveDirectionState,
+  withLegMode,
+} from "../catalog/directions.mjs";
 import { distance, inMap, pointInside } from "../site/geometry.mjs";
 import { Journal } from "./journal.mjs";
 import { resolveTrack, Transport } from "./media.mjs";
@@ -7,7 +15,7 @@ const arrivalRadius = 3;
 const highAccuracy = 12;
 
 export class Session {
-  constructor(pack, { transport = new Transport(), makeId = () => crypto.randomUUID() } = {}) {
+  constructor(pack, { transport = new Transport(), makeId = () => crypto.randomUUID(), directions } = {}) {
     this.pack = pack;
     this.transport = transport;
     this.makeId = makeId;
@@ -15,6 +23,9 @@ export class Session {
     this.language = pack.primary;
     this.journal = new Journal("");
     this.cursor = null;
+    // 现场通行方向状态（活动期间可频繁换向）。显式传入的运行时规则优先；
+    // 缺省时采用展览包随附的禁行引用；基线包 directions 为空，行为与旧版一致。
+    this.directions = resolveDirectionState(pack, directions ?? pack.directions ?? pack.blocked ?? []);
   }
 
   leg(id = this.cursor?.legId) {
@@ -39,6 +50,10 @@ export class Session {
   start(entryId) {
     const entry = this.pack.entries.find(item => item.id === entryId);
     if (!entry) throw new Error("找不到入口");
+    if (isDirectionBlocked(this.directions, entry.legId, entry.direction)) {
+      const row = entryDirectionReport(this.pack, this.directions).affected.find(item => item.entryId === entryId);
+      throw new Error(row?.message ?? `入口「${entry.title}」当前处于禁行方向，请选择其他入口或从反方向进入同一路段`);
+    }
     this.transport.clear();
     this.journal = new Journal(this.makeId());
     const { legId, direction } = entry;
@@ -48,10 +63,38 @@ export class Session {
     this.activateAt(this.cursor);
   }
 
+  // 当前通行状态下，这条来路在亭子处能看到的出口（已按禁行方向过滤）。
   options() {
     if (this.cursor?.status !== "branch") return [];
-    const branch = this.pack.branches.find(item => item.legId === this.cursor.legId && item.direction === this.cursor.direction);
-    return (branch?.options ?? []).map(id => this.leg(id));
+    return approachPlan(this.pack, this.cursor.legId, this.cursor.direction, this.directions).open.map(row => row.leg);
+  }
+
+  // 不带过滤的出口明细（含被禁行的出口及原因），供界面与编排核对使用。
+  exitPlan(legId = this.cursor?.legId, direction = this.cursor?.direction) {
+    if (legId == null || direction == null) return null;
+    return approachPlan(this.pack, legId, direction, this.directions);
+  }
+
+  // 活动期间切换通行方向：传入引用数组或 { blocked } 状态，返回编排核对报告。
+  // 已停在亭子的旧走览下次读取 options() 时即按新规则看到出口。
+  setDirections(input) {
+    this.directions = resolveDirectionState(this.pack, input);
+    this.record("direction", { blocked: this.directions.blocked.map(ref => `${ref.legId}:${ref.direction}`) });
+    return this.directionReport();
+  }
+
+  // 便捷的单条栈桥换向（both/forward/reverse/closed），只影响这一条路段。
+  setLegMode(legId, mode) {
+    const blocked = withLegMode(this.directions.blocked, legId, mode);
+    return this.setDirections({ blocked });
+  }
+
+  directionReport() {
+    return inspectDirectionReferences(this.pack, this.directions.blocked);
+  }
+
+  entryReport() {
+    return entryDirectionReport(this.pack, this.directions);
   }
 
   choose(legId) {
@@ -153,6 +196,8 @@ export class Session {
     this.transport.clear();
     this.pack = pack;
     this.cursor = null;
+    // 现场通行状态保留，但引用要在新版本图上重新解析（失效来路进入 issues）。
+    this.directions = resolveDirectionState(pack, this.directions.blocked);
     if (!pack.languages.includes(this.language)) this.language = pack.primary;
     if (!pack.layers.some(layer => layer.id === this.layerId)) this.layerId = pack.layers[0].id;
     this.restore(saved, { autoplay: true });

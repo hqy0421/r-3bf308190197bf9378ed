@@ -33,11 +33,16 @@ export function readState(storage) {
   try {
     const data = JSON.parse(storage.getItem(storageKey) ?? "null");
     if (data?.schema === 1 && typeof data.packs === "object" && data.packs &&
-        typeof data.sessions === "object" && data.sessions) return data;
+        typeof data.sessions === "object" && data.sessions) {
+      if (typeof data.directions !== "object" || data.directions === null || Array.isArray(data.directions)) {
+        data.directions = {};
+      }
+      return data;
+    }
   } catch {
     // The browser may block storage or the workspace may be corrupt.
   }
-  return { schema: 1, active: "tidal-pier", packs: {}, sessions: {} };
+  return { schema: 1, active: "tidal-pier", packs: {}, sessions: {}, directions: {} };
 }
 
 export function writeState(storage, data) {

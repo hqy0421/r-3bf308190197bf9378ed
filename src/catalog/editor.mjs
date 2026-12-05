@@ -1,4 +1,5 @@
 import { departingDirection, endpoint, serializePack, validatePack } from "./pack.mjs";
+import { directionKey, inspectDirectionReferences, resolveDirectionState, withLegMode } from "./directions.mjs";
 import { inMap, pointInside } from "../site/geometry.mjs";
 import { resolveTrack } from "../walk/media.mjs";
 
@@ -40,6 +41,39 @@ export class DraftEditor {
     this.draft.branches = options.length ? [...others, {legId, direction, options: [...options]}] : others;
     return options.map(id => departingDirection(this.draft.legs.find(item => item.id === id),
       endpoint(this.draft.legs.find(item => item.id === legId), direction)));
+  }
+
+  // 草稿里随包携带的禁行引用（有向来路编号）。只保留能在草稿图上解析的引用，
+  // 解析问题随返回值给出，供编排员定位哪条来路有误。
+  setDirectionReferences(refs) {
+    const resolved = resolveDirectionState(this.draft, refs);
+    this.draft.directions = resolved.blocked.map(ref => ({ ...ref }));
+    return resolved;
+  }
+
+  // 勾选/取消单条禁行来路。
+  editDirectionReference(legId, direction, blocked = true) {
+    if (!this.draft.legs.some(leg => leg.id === legId) || direction !== 1 && direction !== -1) {
+      throw new Error("禁行引用需指向有效路段与方向");
+    }
+    const current = this.draft.directions ?? [];
+    const kept = current.filter(ref => !(ref.legId === legId && ref.direction === direction));
+    this.draft.directions = blocked ? [...kept, { legId, direction }] : kept;
+    return this.draft.directions;
+  }
+
+  // 按单条栈桥的通行模式编辑草稿（both/forward/reverse/closed）。
+  setLegDirectionMode(legId, mode) {
+    this.draft.directions = withLegMode(this.draft.directions ?? [], legId, mode);
+    return this.draft.directions;
+  }
+
+  directionReport() {
+    return inspectDirectionReferences(this.draft, this.draft.directions ?? []);
+  }
+
+  directionKeys() {
+    return (this.draft.directions ?? []).map(ref => directionKey(ref.legId, ref.direction));
   }
 
   preview(id, point, language) {

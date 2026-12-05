@@ -54,6 +54,37 @@ export function drawMap(canvas, session, draft = null) {
     context.lineCap = "round";
     stroke(context, [xy(session.place(leg.from)), xy(session.place(leg.to))]);
   }
+  // 当前禁行的有向来路：红色虚线叠在路段上，箭头指向被禁方向，并标注“禁行”。
+  for (const ref of session.directions?.blocked ?? []) {
+    const leg = pack.legs.find(item => item.id === ref.legId);
+    if (!leg) continue;
+    const from = xy(session.place(ref.direction === 1 ? leg.from : leg.to));
+    const to = xy(session.place(ref.direction === 1 ? leg.to : leg.from));
+    context.save();
+    context.strokeStyle = "#c0392b";
+    context.lineWidth = 3.5;
+    context.setLineDash([11, 8]);
+    context.lineCap = "round";
+    stroke(context, [from, to]);
+    context.setLineDash([]);
+    const mid = { x: (from[0] + to[0]) / 2, y: (from[1] + to[1]) / 2 };
+    const angle = Math.atan2(to[1] - from[1], to[0] - from[0]);
+    const tip = { x: mid.x + Math.cos(angle) * 16, y: mid.y + Math.sin(angle) * 16 };
+    const back = { x: mid.x - Math.cos(angle) * 12, y: mid.y - Math.sin(angle) * 12 };
+    context.lineWidth = 3;
+    stroke(context, [[tip[0], tip[1]], [back[0] + Math.cos(angle + 0.5) * 12, back[1] + Math.sin(angle + 0.5) * 12]]);
+    stroke(context, [[tip[0], tip[1]], [back[0] + Math.cos(angle - 0.5) * 12, back[1] + Math.sin(angle - 0.5) * 12]]);
+    context.font = "bold 17px system-ui";
+    const label = "禁行";
+    const textWidth = context.measureText(label).width;
+    const labelX = Math.min(mid.x + 10, width - textWidth - 12);
+    const labelY = Math.max(mid.y - 10, 18);
+    context.fillStyle = "#fff5f2";
+    context.fillRect(labelX - 5, labelY - 15, textWidth + 10, 22);
+    context.fillStyle = "#b3261e";
+    context.fillText(label, labelX, labelY);
+    context.restore();
+  }
   for (const stop of pack.stops) {
     context.lineWidth = 2;
     dot(context, ...xy(stop.center), stop.radius * scale, "#eff8f380", "#39715a");
